@@ -84,7 +84,13 @@ def run_agent_turn(history: list):
     called.
     """
     client = _client_instance()
-    collected_citations = []
+    collected_citations = {}  # url -> title, de-duplicated across repeated searches in this turn
+
+    # If anything below fails, we roll history back to exactly this length —
+    # discarding the user's message and any partial progress from this turn
+    # entirely, so no dangling unpaired turn is left for the next request to
+    # choke on. The user sees the error live in the UI and can just retry.
+    start_len = len(history)
 
     for _ in range(MAX_ITERATIONS):
         try:
@@ -94,6 +100,7 @@ def run_agent_turn(history: list):
                 config=_tool_config(),
             )
         except Exception as e:
+            del history[start_len:]
             yield {"type": "error", "message": f"The model couldn't be reached: {e}"}
             return
 
@@ -122,6 +129,7 @@ def run_agent_turn(history: list):
                     if fc:
                         function_calls.append(fc)
         except Exception as e:
+            del history[start_len:]
             yield {"type": "error", "message": f"Streaming from the model failed: {e}"}
             return
 
@@ -134,7 +142,8 @@ def run_agent_turn(history: list):
         if not function_calls:
             # Plain answer, no (more) tools needed — turn is done.
             if collected_citations:
-                yield {"type": "citations", "sources": collected_citations}
+                sources = [{"title": title, "url": url} for url, title in collected_citations.items()]
+                yield {"type": "citations", "sources": sources}
             return
 
         # Execute every requested tool call, then feed ALL results back in
@@ -148,11 +157,16 @@ def run_agent_turn(history: list):
             yield {"type": "tool_start", "tool": fc.name, "args": args}
 
             result = dispatch(fc.name, args)
-            yield {"type": "tool_end", "tool": fc.name, "summary": _summarize(fc.name, result)}
+            # Send the real result alongside the one-line summary, so
+            # expanding the strip in the UI shows actual detail instead of
+            # the same short sentence twice.
+            yield {"type": "tool_end", "tool": fc.name, "summary": _summarize(fc.name, result), "result": result}
 
             if fc.name == "web_search" and isinstance(result, dict):
                 for r in result.get("results", []):
-                    collected_citations.append({"title": r.get("title"), "url": r.get("url")})
+                    url = r.get("url")
+                    if url and url not in collected_citations:
+                        collected_citations[url] = r.get("title")
 
             response_parts.append(types.Part.from_function_response(name=fc.name, response=result))
 

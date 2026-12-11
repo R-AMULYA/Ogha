@@ -59,7 +59,14 @@ def get_weather(location: str, days_ahead: int = 0) -> dict:
     except requests.exceptions.RequestException as e:
         return {"error": "upstream_error", "message": f"Weather geocoding service failed: {e}"}
 
-    geo_data = geo_resp.json()
+    try:
+        geo_data = geo_resp.json()
+    except ValueError:
+        return {
+            "error": "bad_response",
+            "message": "Weather geocoding service returned a response that couldn't be read.",
+        }
+
     results = geo_data.get("results")
     if not results:
         return {
@@ -101,7 +108,13 @@ def get_weather(location: str, days_ahead: int = 0) -> dict:
     except requests.exceptions.RequestException as e:
         return {"error": "upstream_error", "message": f"Weather forecast service failed: {e}"}
 
-    fc_data = fc_resp.json()
+    try:
+        fc_data = fc_resp.json()
+    except ValueError:
+        return {
+            "error": "bad_response",
+            "message": "Weather forecast service returned a response that couldn't be read.",
+        }
 
     if days_ahead == 0:
         current = fc_data.get("current") or {}

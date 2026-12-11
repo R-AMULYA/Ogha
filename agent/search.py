@@ -40,7 +40,14 @@ def web_search(query: str) -> dict:
     if resp.status_code != 200:
         return {"error": "upstream_error", "message": f"Search service returned status {resp.status_code}."}
 
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        return {
+            "error": "bad_response",
+            "message": "Search service returned a response that couldn't be read.",
+        }
+
     web_results = (data.get("web") or {}).get("results") or []
 
     if not web_results:
