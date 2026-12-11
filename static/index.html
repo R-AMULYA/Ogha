@@ -60,31 +60,8 @@
 
     <main class="chat" id="chat">
         <div class="chat__inner">
-            <section class="empty-state" id="empty-state" aria-label="Example prompts">
-                <div class="empty-state__badge">Live tools enabled</div>
+            <section class="empty-state" id="empty-state" aria-label="Welcome">
                 <h1 class="empty-state__title">What would you like to look up?</h1>
-                <p class="empty-state__desc">
-                    Ask about live weather, recent events, or questions that combine both.
-                </p>
-
-                <div class="prompt-grid">
-                    <button type="button" class="prompt-card" data-prompt="What's the weather in Hyderabad right now?">
-                        <span class="prompt-card__tag">Weather</span>
-                        <span class="prompt-card__text">What’s the weather in Hyderabad right now?</span>
-                    </button>
-
-                    <button type="button" class="prompt-card" data-prompt="Who won the last Champions League final?">
-                        <span class="prompt-card__tag">Web Search</span>
-                        <span class="prompt-card__text">Who won the last Champions League final?</span>
-                    </button>
-
-                    <button type="button" class="prompt-card"
-                        data-prompt="Is it a good day for an outdoor match in Bengaluru, and who is playing there this week?">
-                        <span class="prompt-card__tag">Weather + Search</span>
-                        <span class="prompt-card__text">Is it a good day for an outdoor match in Bengaluru, and who is
-                            playing there this week?</span>
-                    </button>
-                </div>
             </section>
 
             <div class="messages" id="messages" aria-live="polite"></div>

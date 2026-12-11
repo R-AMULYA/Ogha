@@ -52,14 +52,6 @@ themeToggleBtn.addEventListener("click", () => {
 
 newChatBtn.addEventListener("click", resetSession);
 
-emptyStateEl.querySelectorAll(".prompt-card").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const prompt = btn.dataset.prompt;
-    if (prompt && !isStreaming) {
-      sendMessage(prompt);
-    }
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Composer: auto-grow, enter-to-send, stop button

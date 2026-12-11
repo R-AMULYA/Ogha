@@ -4,21 +4,6 @@ agent/loop.py — the agent loop.
 This is a plain Python generator, not a framework. It is the one place in
 the whole app that talks to the LLM; everything else (tools, API routes,
 frontend) is intentionally "dumb" by comparison.
-
-High level, each call to run_agent_turn():
-  1. Send the conversation history + both tool schemas to Gemini.
-  2. If Gemini responds with text -> stream it out, turn is done.
-  3. If Gemini responds with one or more tool calls -> run them, feed the
-     results back into the conversation, and go back to step 1 so Gemini can
-     see the results and either call another tool or write a final answer.
-  4. Hard cap of MAX_ITERATIONS passes through this loop, so a confused
-     model can never hang a request forever.
-
-`history` is a list of google.genai `types.Content` objects, owned and
-persisted by the caller (api/chat.py) per session. This function appends to
-it in place — the model's turns and every tool result — so the next call in
-the same session sees everything that happened before (this is what makes
-"what about tomorrow?" resolve correctly).
 """
 
 from datetime import date
