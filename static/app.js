@@ -1,7 +1,4 @@
-// ---------------------------------------------------------------------------
-// Tool-Using Agent — frontend
-// Vanilla HTML/CSS/JS, zero build step.
-// ---------------------------------------------------------------------------
+
 
 const messagesEl = document.getElementById("messages");
 const emptyStateEl = document.getElementById("empty-state");
@@ -40,9 +37,7 @@ function resetSession() {
   inputEl.focus();
 }
 
-// ---------------------------------------------------------------------------
 // Theme toggle & Header actions
-// ---------------------------------------------------------------------------
 
 themeToggleBtn.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -53,9 +48,7 @@ themeToggleBtn.addEventListener("click", () => {
 newChatBtn.addEventListener("click", resetSession);
 
 
-// ---------------------------------------------------------------------------
 // Composer: auto-grow, enter-to-send, stop button
-// ---------------------------------------------------------------------------
 
 inputEl.addEventListener("input", () => {
   inputEl.style.height = "auto";
@@ -92,9 +85,7 @@ function setStreamingState(streaming) {
   stopBtn.hidden = !streaming;
 }
 
-// ---------------------------------------------------------------------------
 // Minimal, XSS-safe Markdown renderer
-// ---------------------------------------------------------------------------
 
 function escapeHtml(str) {
   return String(str)
@@ -218,10 +209,8 @@ function renderMarkdown(raw) {
   return html.join("");
 }
 
-// ---------------------------------------------------------------------------
 // Weather Card parsing & SVG icons
-// ---------------------------------------------------------------------------
-
+ 
 function getWeatherIconSvg(conditionText = "") {
   const c = conditionText.toLowerCase();
   if (/thunder|storm|lightning/.test(c)) {
@@ -353,10 +342,8 @@ function addWeatherCard(weatherSlot, info) {
   scrollToBottom();
 }
 
-// ---------------------------------------------------------------------------
 // Rendering helpers
-// ---------------------------------------------------------------------------
-
+ 
 function scrollToBottom() {
   chatEl.scrollTop = chatEl.scrollHeight;
 }
@@ -512,9 +499,9 @@ function showError(message, onRetry) {
   scrollToBottom();
 }
 
-// ---------------------------------------------------------------------------
+ 
 // Core: send a message, stream SSE response with Stop & Retry support
-// ---------------------------------------------------------------------------
+ 
 
 async function sendMessage(text, { reuseUserBubble = false } = {}) {
   if (!reuseUserBubble) {
