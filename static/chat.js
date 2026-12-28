@@ -1,4 +1,6 @@
+import { createFlueClient, createConversation } from "./vendor/flue-sdk.js";
 
+const AGENT_PATH = "/agent/assistant";
 
 const messagesEl = document.getElementById("messages");
 const emptyStateEl = document.getElementById("empty-state");
@@ -11,8 +13,11 @@ const themeToggleBtn = document.getElementById("theme-toggle");
 const chatEl = document.getElementById("chat");
 
 let sessionId = getOrCreateSessionId();
-let activeController = null;
+let conversation = null;
+let unsubscribe = null;
 let isStreaming = false;
+let forceStick = true;
+const openTools = new Set();
 
 function getOrCreateSessionId() {
   const existing = sessionStorage.getItem("session_id");
@@ -22,22 +27,37 @@ function getOrCreateSessionId() {
   return id;
 }
 
+function openConversation() {
+  const client = createFlueClient({ url: `${location.origin}${AGENT_PATH}/${sessionId}` });
+  conversation = createConversation(client);
+  unsubscribe = conversation.subscribe(() => render(conversation.getSnapshot()));
+  render(conversation.getSnapshot());
+}
+
+function closeConversation() {
+  if (unsubscribe) unsubscribe();
+  if (conversation) conversation.dispose();
+  unsubscribe = null;
+  conversation = null;
+}
+
 function resetSession() {
-  if (activeController) {
-    activeController.abort();
-    activeController = null;
+  if (conversation && isStreaming) {
+    conversation.abort().catch(() => { });
   }
+  closeConversation();
   sessionId = crypto.randomUUID();
   sessionStorage.setItem("session_id", sessionId);
-  messagesEl.innerHTML = "";
+  openTools.clear();
+  messagesEl.replaceChildren();
   emptyStateEl.hidden = false;
   setStreamingState(false);
   inputEl.value = "";
   inputEl.style.height = "auto";
+  forceStick = true;
+  openConversation();
   inputEl.focus();
 }
-
-// Theme toggle & Header actions
 
 themeToggleBtn.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -46,9 +66,6 @@ themeToggleBtn.addEventListener("click", () => {
 });
 
 newChatBtn.addEventListener("click", resetSession);
-
-
-// Composer: auto-grow, enter-to-send, stop button
 
 inputEl.addEventListener("input", () => {
   inputEl.style.height = "auto";
@@ -69,14 +86,19 @@ composerEl.addEventListener("submit", (e) => {
   if (!text) return;
   inputEl.value = "";
   inputEl.style.height = "auto";
-  sendMessage(text);
+  sendText(text);
 });
 
 stopBtn.addEventListener("click", () => {
-  if (activeController) {
-    activeController.abort();
-  }
+  if (conversation) conversation.abort().catch(() => { });
 });
+
+function sendText(text) {
+  if (!conversation || isStreaming) return;
+  forceStick = true;
+  setStreamingState(true);
+  conversation.send(text).catch(() => { });
+}
 
 function setStreamingState(streaming) {
   isStreaming = streaming;
@@ -84,8 +106,6 @@ function setStreamingState(streaming) {
   sendBtn.hidden = streaming;
   stopBtn.hidden = !streaming;
 }
-
-// Minimal, XSS-safe Markdown renderer
 
 function escapeHtml(str) {
   return String(str)
@@ -209,8 +229,6 @@ function renderMarkdown(raw) {
   return html.join("");
 }
 
-// Weather Card parsing & SVG icons
- 
 function getWeatherIconSvg(conditionText = "") {
   const c = conditionText.toLowerCase();
   if (/thunder|storm|lightning/.test(c)) {
@@ -242,15 +260,19 @@ function formatTemp(val, unit = "C") {
   return `${Math.round(num)}°${unit}`;
 }
 
+function formatDaysAhead(days) {
+  if (!days || days <= 0) return "Right now";
+  if (days === 1) return "Tomorrow";
+  return `In ${days} days`;
+}
+
 function extractWeatherData(eventData, toolArgs = {}) {
   const res = eventData.result;
 
-  // Never render a weather card if the tool returned an error (e.g., bad_response, not_found)
   if (res && typeof res === "object" && res.error) {
     return null;
   }
 
-  // 1. Prefer the real result dict now sent on tool_end (#9)
   if (res && typeof res === "object") {
     const rawTemp =
       res.temperature ??
@@ -277,9 +299,11 @@ function extractWeatherData(eventData, toolArgs = {}) {
         extras.push(`Wind ${Math.round(Number(wind))} km/h`);
       }
 
+      const when = res.date || res.when;
+
       return {
         location: res.location || res.city || res.name || toolArgs.location || "Weather",
-        when: res.date || res.when || formatDaysAhead(toolArgs.days_ahead),
+        when: when && when !== "now" ? when : formatDaysAhead(toolArgs.days_ahead),
         temp: formatTemp(rawTemp, res.unit || "C"),
         condition: res.condition || res.conditions || res.description || "Current conditions",
         extras: extras.join(" · "),
@@ -287,7 +311,6 @@ function extractWeatherData(eventData, toolArgs = {}) {
     }
   }
 
-  // 2. Fallback: parse temperature & condition from evt.data.summary
   const summary = String(eventData.summary || "");
   const tempMatch = summary.match(/(-?\d+(?:\.\d+)?)\s*°\s*([CF])?/i);
   if (!tempMatch) return null;
@@ -314,14 +337,7 @@ function extractWeatherData(eventData, toolArgs = {}) {
   };
 }
 
-function formatDaysAhead(days) {
-  if (!days || days <= 0) return "Right now";
-  if (days === 1) return "Tomorrow";
-  return `In ${days} days`;
-}
-
-function addWeatherCard(weatherSlot, info) {
-  if (!info) return;
+function buildWeatherCard(info) {
   const card = document.createElement("div");
   card.className = "weather-card";
   card.innerHTML = `
@@ -338,47 +354,15 @@ function addWeatherCard(weatherSlot, info) {
     </div>
     <div class="weather-card__temp">${escapeHtml(info.temp)}</div>
   `;
-  weatherSlot.appendChild(card);
-  scrollToBottom();
+  return card;
 }
 
-// Rendering helpers
- 
 function scrollToBottom() {
   chatEl.scrollTop = chatEl.scrollHeight;
 }
 
-function addUserMessage(text) {
-  emptyStateEl.hidden = true;
-  const el = document.createElement("div");
-  el.className = "msg msg--user";
-  el.innerHTML = `<div class="msg__bubble"></div>`;
-  el.querySelector(".msg__bubble").textContent = text;
-  messagesEl.appendChild(el);
-  scrollToBottom();
-  return el;
-}
-
-function startAssistantMessage() {
-  const el = document.createElement("div");
-  el.className = "msg msg--assistant";
-  el.innerHTML = `
-    <div class="tool-slot"></div>
-    <div class="weather-slot"></div>
-    <div class="msg__bubble markdown"><span class="thinking"><span></span><span></span><span></span></span></div>
-    <div class="citations-slot"></div>
-  `;
-  messagesEl.appendChild(el);
-  scrollToBottom();
-  return {
-    root: el,
-    toolSlot: el.querySelector(".tool-slot"),
-    weatherSlot: el.querySelector(".weather-slot"),
-    bubble: el.querySelector(".msg__bubble"),
-    citationsSlot: el.querySelector(".citations-slot"),
-    rawText: "",
-    textStarted: false,
-  };
+function isNearBottom() {
+  return chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 120;
 }
 
 function describeToolCall(tool, args = {}) {
@@ -392,61 +376,106 @@ function describeToolCall(tool, args = {}) {
   return `Running ${tool}`;
 }
 
-function addToolActivity(toolSlot, tool, args) {
-  const safeArgs = args || {};
+function textOfBlocks(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((b) => b && b.type === "text" && typeof b.text === "string")
+    .map((b) => b.text)
+    .join("");
+}
+
+function userText(m) {
+  return textOfBlocks(m.message && m.message.body);
+}
+
+function assistantText(a) {
+  return textOfBlocks(a.message && a.message.content);
+}
+
+function parseToolResult(tool) {
+  if (!tool.result) {
+    return { hasResult: false, text: "", data: null, isError: false };
+  }
+  const text = textOfBlocks(tool.result.content);
+  let data = null;
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) data = parsed;
+  } catch {
+    data = null;
+  }
+  const isError = Boolean(tool.result.isError) || Boolean(data && data.error);
+  return { hasResult: true, text, data, isError };
+}
+
+function summarizeTool(tool, parsed) {
+  const args = tool.args || {};
+  if (tool.status !== "done") return describeToolCall(tool.name, args);
+  if (!parsed.hasResult) return `${tool.name} was stopped before it returned`;
+
+  const data = parsed.data;
+  if (parsed.isError) {
+    const message = (data && (data.message || data.error)) || parsed.text || "unknown error";
+    return `${tool.name} failed: ${message}`;
+  }
+
+  if (tool.name === "get_weather" && data) {
+    if (data.when === "now") {
+      return `${data.location}: ${data.condition}, ${data.temperature_c}°C`;
+    }
+    return `${data.location} (${data.when}): ${data.condition}, ${data.temp_min_c}–${data.temp_max_c}°C`;
+  }
+
+  if (tool.name === "web_search" && data) {
+    const n = Array.isArray(data.results) ? data.results.length : 0;
+    return n ? `Found ${n} result(s) for "${data.query}"` : `No results for "${data.query}"`;
+  }
+
+  return "Done";
+}
+
+const ICON_CHECK = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 13L9.5 17.5L19 7.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
+const ICON_CROSS = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg>`;
+
+function buildToolStrip(tool) {
+  const parsed = parseToolResult(tool);
+  const done = tool.status === "done";
+  const failed = done && (!parsed.hasResult || parsed.isError);
+  const isOpen = openTools.has(tool.callId);
+
   const strip = document.createElement("div");
-  strip.className = "tool";
-  strip.dataset.tool = tool;
+  strip.className = isOpen ? "tool tool--open" : "tool";
+  strip.dataset.tool = tool.name;
+
+  const status = !done ? `<span class="tool__spinner"></span>` : failed ? ICON_CROSS : ICON_CHECK;
+
   strip.innerHTML = `
-    <button type="button" class="tool__head" aria-expanded="false">
-      <span class="tool__status"><span class="tool__spinner"></span></span>
-      <span class="tool__label">${escapeHtml(describeToolCall(tool, safeArgs))}</span>
+    <button type="button" class="tool__head" aria-expanded="${isOpen}">
+      <span class="tool__status">${status}</span>
+      <span class="tool__label">${escapeHtml(summarizeTool(tool, parsed))}</span>
       <span class="tool__chevron" aria-hidden="true">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
           <path d="M9 6L15 12L9 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
     </button>
-    <div class="tool__body">${escapeHtml(JSON.stringify({ args: safeArgs }, null, 2))}</div>
+    <div class="tool__body"></div>
   `;
+
+  const detail = { args: tool.args || {} };
+  if (parsed.hasResult) detail.result = parsed.data ?? parsed.text;
+  strip.querySelector(".tool__body").textContent = JSON.stringify(detail, null, 2);
+
   const head = strip.querySelector(".tool__head");
   head.addEventListener("click", () => {
-    const isOpen = strip.classList.toggle("tool--open");
-    head.setAttribute("aria-expanded", String(isOpen));
+    const nowOpen = strip.classList.toggle("tool--open");
+    head.setAttribute("aria-expanded", String(nowOpen));
+    if (nowOpen) openTools.add(tool.callId);
+    else openTools.delete(tool.callId);
   });
-  toolSlot.appendChild(strip);
-  scrollToBottom();
-  return { strip, args: safeArgs };
-}
 
-function finishToolActivity(entry, { label, result, fallbackDetail }) {
-  const isError = Boolean(result && typeof result === "object" && result.error);
-  const statusEl = entry.strip.querySelector(".tool__status");
-
-  statusEl.innerHTML = isError
-    ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-         <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-       </svg>`
-    : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-         <path d="M5 13L9.5 17.5L19 7.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-       </svg>`;
-
-  entry.strip.querySelector(".tool__label").textContent = label;
-
-  // Combine saved call args with the real tool result dict (#9)
-  const detailPayload =
-    result !== undefined
-      ? { args: entry.args, result }
-      : { args: entry.args, note: fallbackDetail || label };
-
-  entry.strip.querySelector(".tool__body").textContent = JSON.stringify(detailPayload, null, 2);
-}
-
-function appendTextDelta(assistantMsg, delta) {
-  assistantMsg.textStarted = true;
-  assistantMsg.rawText += delta;
-  assistantMsg.bubble.innerHTML = renderMarkdown(assistantMsg.rawText);
-  scrollToBottom();
+  return strip;
 }
 
 function getHostname(url) {
@@ -457,8 +486,24 @@ function getHostname(url) {
   }
 }
 
-function addCitations(assistantMsg, sources) {
-  if (!sources || sources.length === 0) return;
+function collectSources(tools) {
+  const seen = new Set();
+  const sources = [];
+  for (const tool of tools) {
+    if (tool.name !== "web_search") continue;
+    const parsed = parseToolResult(tool);
+    if (!parsed.data || parsed.isError || !Array.isArray(parsed.data.results)) continue;
+    for (const r of parsed.data.results) {
+      if (r && r.url && !seen.has(r.url)) {
+        seen.add(r.url);
+        sources.push({ title: r.title || r.url, url: r.url });
+      }
+    }
+  }
+  return sources;
+}
+
+function buildCitations(sources) {
   const row = document.createElement("div");
   row.className = "citations";
   for (const src of sources) {
@@ -478,11 +523,10 @@ function addCitations(assistantMsg, sources) {
     `;
     row.appendChild(a);
   }
-  assistantMsg.citationsSlot.appendChild(row);
-  scrollToBottom();
+  return row;
 }
 
-function showError(message, onRetry) {
+function buildError(message, onRetry) {
   const el = document.createElement("div");
   el.className = "error";
   el.innerHTML = `
@@ -490,157 +534,137 @@ function showError(message, onRetry) {
     ${onRetry ? `<button type="button" class="error__retry">Retry</button>` : ""}
   `;
   if (onRetry) {
-    el.querySelector(".error__retry").addEventListener("click", () => {
-      el.remove();
-      onRetry();
-    });
+    el.querySelector(".error__retry").addEventListener("click", onRetry);
   }
-  messagesEl.appendChild(el);
-  scrollToBottom();
+  return el;
 }
 
- 
-// Core: send a message, stream SSE response with Stop & Retry support
- 
+function buildUserBubble(text) {
+  const el = document.createElement("div");
+  el.className = "msg msg--user";
+  el.innerHTML = `<div class="msg__bubble"></div>`;
+  el.querySelector(".msg__bubble").textContent = text;
+  return el;
+}
 
-async function sendMessage(text, { reuseUserBubble = false } = {}) {
-  if (!reuseUserBubble) {
-    addUserMessage(text);
-  }
-
-  const assistantMsg = startAssistantMessage();
-  const controller = new AbortController();
-  activeController = controller;
-  setStreamingState(true);
-
-  // FIFO queue per tool name: tool_start pushes, tool_end shifts the oldest
-  // entry off. Relies on the backend's current sequential dispatch order (#8).
-  const openToolQueues = {};
-  let hadErrorEvent = false;
-
-  const retryTurn = () => {
-    assistantMsg.root.remove();
-    sendMessage(text, { reuseUserBubble: true });
-  };
-
-  try {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId, message: text }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok || !response.body) {
-      throw new Error(`Server returned ${response.status}`);
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      const parts = buffer.split("\n\n");
-      buffer = parts.pop();
-
-      for (const part of parts) {
-        const evt = parseSseEvent(part);
-        if (!evt) continue;
-        if (evt.type === "error") hadErrorEvent = true;
-        handleEvent(evt, assistantMsg, openToolQueues, retryTurn);
+function buildTurns(messages) {
+  const turns = [];
+  let current = null;
+  for (const m of messages) {
+    if (m.type === "local" || m.type === "user") {
+      current = { user: m, assistants: [] };
+      turns.push(current);
+    } else if (m.type === "assistant") {
+      if (!current) {
+        current = { user: null, assistants: [] };
+        turns.push(current);
       }
+      current.assistants.push(m);
     }
+  }
+  return turns;
+}
 
-    if (!assistantMsg.textStarted && !hadErrorEvent) {
-      assistantMsg.bubble.innerHTML = "";
-    }
-  } catch (err) {
-    if (err.name === "AbortError") {
-      Object.values(openToolQueues).flat().forEach((entry) => {
-        finishToolActivity(entry, {
-          label: "Stopped",
-          fallbackDetail: "Cancelled by user.",
-        });
-      });
-      if (!assistantMsg.textStarted) {
-        assistantMsg.bubble.innerHTML = `<span class="msg__stopped">Generation stopped.</span>`;
-      } else {
-        assistantMsg.bubble.insertAdjacentHTML(
-          "beforeend",
-          `<span class="msg__stopped">Stopped</span>`
+function buildAssistantTurn(turn, running, retry) {
+  const tools = turn.assistants.flatMap((a) => a.tools || []);
+  const text = turn.assistants.map(assistantText).filter(Boolean).join("\n\n");
+  const last = turn.assistants[turn.assistants.length - 1];
+  const stopReason = last && last.message ? last.message.stopReason : undefined;
+  const failed = !running && stopReason === "error";
+  const stopped = !running && stopReason === "aborted";
+
+  const el = document.createElement("div");
+  el.className = "msg msg--assistant";
+  el.innerHTML = `
+    <div class="tool-slot"></div>
+    <div class="weather-slot"></div>
+    <div class="msg__bubble markdown"></div>
+    <div class="citations-slot"></div>
+  `;
+
+  const toolSlot = el.querySelector(".tool-slot");
+  const weatherSlot = el.querySelector(".weather-slot");
+  const bubble = el.querySelector(".msg__bubble");
+  const citationsSlot = el.querySelector(".citations-slot");
+
+  for (const tool of tools) {
+    toolSlot.appendChild(buildToolStrip(tool));
+
+    if (tool.name === "get_weather" && tool.status === "done") {
+      const parsed = parseToolResult(tool);
+      if (parsed.data && !parsed.isError) {
+        const info = extractWeatherData(
+          { result: parsed.data, summary: summarizeTool(tool, parsed) },
+          tool.args || {}
         );
+        if (info) weatherSlot.appendChild(buildWeatherCard(info));
       }
-    } else {
-      if (!assistantMsg.textStarted) {
-        assistantMsg.root.remove();
-      }
-      showError(`Couldn't reach the agent (${err.message}).`, retryTurn);
     }
-  } finally {
-    if (activeController === controller) {
-      activeController = null;
-    }
-    setStreamingState(false);
-    inputEl.focus();
   }
+
+  if (text) {
+    bubble.innerHTML = renderMarkdown(text);
+    if (stopped) bubble.insertAdjacentHTML("beforeend", `<span class="msg__stopped">Stopped</span>`);
+  } else if (running) {
+    bubble.innerHTML = `<span class="thinking"><span></span><span></span><span></span></span>`;
+  } else if (stopped) {
+    bubble.innerHTML = `<span class="msg__stopped">Generation stopped.</span>`;
+  } else {
+    bubble.remove();
+  }
+
+  if (text) {
+    const sources = collectSources(tools);
+    if (sources.length) citationsSlot.appendChild(buildCitations(sources));
+  }
+
+  if (failed) {
+    const message = (last.message && last.message.errorMessage) || "The agent encountered an error.";
+    el.appendChild(buildError(message, retry));
+  }
+
+  return el;
 }
 
-function parseSseEvent(rawBlock) {
-  let type = "message";
-  let dataLine = "";
-  for (const line of rawBlock.split("\n")) {
-    if (line.startsWith("event:")) type = line.slice(6).trim();
-    if (line.startsWith("data:")) dataLine += line.slice(5).trim();
+function render(snapshot) {
+  const stick = forceStick || isNearBottom();
+  forceStick = false;
+
+  const wasStreaming = isStreaming;
+  const busy = snapshot.status === "sending" || snapshot.status === "running";
+  setStreamingState(busy);
+
+  emptyStateEl.hidden = snapshot.messages.length > 0;
+
+  const turns = buildTurns(snapshot.messages);
+  const fragment = document.createDocumentFragment();
+
+  turns.forEach((turn, index) => {
+    const isLast = index === turns.length - 1;
+    const text = turn.user ? userText(turn.user) : "";
+    const retry = isLast && text ? () => sendText(text) : null;
+
+    if (turn.user && text) fragment.appendChild(buildUserBubble(text));
+
+    if (turn.user && turn.user.type === "local" && turn.user.status === "failed") {
+      const reason = turn.user.error ? turn.user.error.message : "unknown error";
+      fragment.appendChild(buildError(`Couldn't send your message (${reason}).`, retry));
+      return;
+    }
+
+    const running = isLast && busy;
+    if (!turn.assistants.length && !running) return;
+    fragment.appendChild(buildAssistantTurn(turn, running, retry));
+  });
+
+  if (snapshot.status === "error" && snapshot.error) {
+    fragment.appendChild(buildError(`Lost connection to the agent (${snapshot.error.message}).`, null));
   }
-  if (!dataLine) return null;
-  try {
-    return { type, data: JSON.parse(dataLine) };
-  } catch {
-    return null;
-  }
+
+  messagesEl.replaceChildren(fragment);
+
+  if (stick) scrollToBottom();
+  if (wasStreaming && !busy) inputEl.focus();
 }
 
-function handleEvent(evt, assistantMsg, openToolQueues, retryTurn) {
-  switch (evt.type) {
-    case "tool_start": {
-      const entry = addToolActivity(assistantMsg.toolSlot, evt.data.tool, evt.data.args);
-      if (!openToolQueues[evt.data.tool]) openToolQueues[evt.data.tool] = [];
-      openToolQueues[evt.data.tool].push(entry);
-      break;
-    }
-    case "tool_end": {
-      const queue = openToolQueues[evt.data.tool];
-      const entry = queue && queue.shift();
-      if (entry) {
-        finishToolActivity(entry, {
-          label: evt.data.summary,
-          result: evt.data.result,
-          fallbackDetail: evt.data.summary,
-        });
-      }
-      if (evt.data.tool === "get_weather") {
-        const weatherInfo = extractWeatherData(evt.data, entry?.args);
-        addWeatherCard(assistantMsg.weatherSlot, weatherInfo);
-      }
-      break;
-    }
-    case "text_delta":
-      appendTextDelta(assistantMsg, evt.data.delta);
-      break;
-    case "citations":
-      addCitations(assistantMsg, evt.data.sources);
-      break;
-    case "error":
-      if (!assistantMsg.textStarted) {
-        assistantMsg.root.remove();
-      }
-      showError(evt.data.message || "The agent encountered an error.", retryTurn);
-      break;
-    case "done":
-      break;
-  }
-}
+openConversation();
