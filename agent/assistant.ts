@@ -1,5 +1,8 @@
+// agent/assistant.ts
 'use agent';
-import { useModel, useTool } from '@flue/runtime';
+import { useMcpConnection, useModel, useTool } from '@flue/runtime';
+import { gmailMcp } from '../tools/gmail.ts';
+import { sendGmailReply } from '../tools/send_reply.ts';
 import { webSearch } from '../tools/search.ts';
 import { getWeather } from '../tools/weather.ts';
 
@@ -16,6 +19,11 @@ export function Assistant() {
     useModel('google/gemini-3.5-flash-lite');
     useTool(getWeather);
     useTool(webSearch);
+    useTool(sendGmailReply);
+    useMcpConnection({
+        ...gmailMcp,
+        tools: ['search_threads', 'get_thread', 'get_message', 'create_draft'],
+    });
 
     return (
         `Today's date is ${todayString()}. Your own training knowledge may be ` +
@@ -34,6 +42,26 @@ export function Assistant() {
         'any location, always call get_weather first. Never use web_search for a ' +
         'weather request. Use web_search for current news, events, scores, schedules, ' +
         'and other changing non-weather information. ' +
+        'Email rules: use Gmail MCP tools (search_threads, get_thread, get_message) ' +
+        'for reading or summarizing emails. Use create_draft only when the user ' +
+        'explicitly asks to save a draft. ' +
+        'EMAIL LIST RULES: show at most 3 emails unless the user gives a number, ' +
+        'and pass pageSize: 3 to search_threads by default. Do not write any ' +
+        'text before or between tool calls. Use only these two formats.\n' +
+        'Short list (default), one line per email:\n' +
+        '1. Subject - Sender - Date - Snippet\n' +
+        'Detailed list (only when the user asks for details), one block per email, ' +
+        'with a blank line between blocks and no bullets or numbered lists:\n' +
+        '**Email 1: <subject>**\n' +
+        'From: <sender>\n' +
+        'To: <recipient>\n' +
+        'Date: <date and time>\n' +
+        'Message: <body, shortened to two sentences>\n' +
+        'When the user asks to reply to an email, write the recipient, subject, ' +
+        'and body in your chat message without calling create_draft, and ask for ' +
+        'explicit confirmation. Only after they confirm, ' +
+        'call send_gmail_reply with the exact to, subject, body, and threadId (and ' +
+        'inReplyTo if available from the message headers). ' +
         'Use each tool for what it is built for, and answer from its result rather ' +
         'than re-checking it with another tool, unless it fails. Always check that ' +
         'a tool result is about the same place, person, or thing the user asked ' +
