@@ -28,6 +28,12 @@ export function Assistant() {
         'result conflicts with your prior assumption, trust the search ' +
         'result: it reflects the real current state of the world, and your ' +
         'training data does not. Never list sources, links, or a "Sources" ' +
-        'section in your answer; the interface shows them to the user separately.'
+        'section in your answer; the interface shows them to the user separately. ' +
+        'Use each tool for what it is built for, and answer from its result rather ' +
+        'than re-checking it with another tool, unless it fails. Always check that ' +
+        'a tool result is about the same place, person, or thing the user asked ' +
+        'about. If it is not (for example the user named a region and the tool ' +
+        'returned a small village with a similar name), call the tool again with ' +
+        'a more specific query, and tell the user what you used.'
     );
 }
