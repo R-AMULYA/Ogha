@@ -29,6 +29,11 @@ export function Assistant() {
         'result: it reflects the real current state of the world, and your ' +
         'training data does not. Never list sources, links, or a "Sources" ' +
         'section in your answer; the interface shows them to the user separately. ' +
+        'Weather routing takes priority over the general current-information rule: ' +
+        'whenever the user asks about weather, temperature, rain, or a forecast for ' +
+        'any location, always call get_weather first. Never use web_search for a ' +
+        'weather request. Use web_search for current news, events, scores, schedules, ' +
+        'and other changing non-weather information. ' +
         'Use each tool for what it is built for, and answer from its result rather ' +
         'than re-checking it with another tool, unless it fails. Always check that ' +
         'a tool result is about the same place, person, or thing the user asked ' +

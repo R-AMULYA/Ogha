@@ -111,8 +111,7 @@ export const getWeather = defineTool({
     description:
         'Get current conditions or a short-term (0-2 day) forecast for a specific place. ' +
         'Use this whenever the user asks about temperature, rain, forecast, or general weather ' +
-        'conditions for a named location. Do not use this for historical weather or long-range forecasts.' +
-        ' If the user names a state or region, pass its main city instead (for example Panaji for Goa).',
+        'conditions for a named location. Do not use this for historical weather or long-range forecasts.',
     input: v.object({
         location: v.pipe(
             v.string(),
@@ -136,42 +135,26 @@ export const getWeather = defineTool({
 
         const daysAhead = clampDays(data.days_ahead);
 
-        const parts = location
-            .split(',')
-            .map((part) => part.trim())
-            .filter(Boolean);
-        const cityPart = parts[0] ?? location;
-        const qualifier = normalize(parts.slice(1).join(' '));
-
         const geo = await fetchJson(
             GEOCODE_URL,
-            { name: cityPart, count: 10, language: 'en' },
+            { name: location, count: 1, language: 'en' },
             'looking up the location',
             context.abortSignal,
         );
         if ('failure' in geo) return fail(geo.failure);
 
-        const results = Array.isArray(geo.data.results) ? (geo.data.results as Json[]) : [];
-        const matching = results.filter((r) => looksLikeMatch(cityPart, String(r.name ?? '')));
-
-        const fits = (r: Json) => {
-            if (!qualifier) return true;
-            return [r.country, r.admin1, r.admin2].some((field) => {
-                const value = normalize(String(field ?? ''));
-                return value !== '' && (value.includes(qualifier) || qualifier.includes(value));
-            });
-        };
-
-        const place = matching.find(fits) ?? matching[0];
-        if (!place) {
+        const results = geo.data.results;
+        if (!Array.isArray(results) || results.length === 0) {
             return fail({
                 error: 'city_not_found',
                 query: location,
                 message:
-                    `No location found matching '${location}'. Retry with the nearest specific city ` +
-                    '(for example Panaji for Goa) or ask the user to confirm the spelling.',
+                    `No location found matching '${location}'. Ask the user to confirm the spelling ` +
+                    'or be more specific (e.g. include the country or state).',
             });
         }
+
+        const place = results[0] as Json;
         const latitude = place.latitude;
         const longitude = place.longitude;
         if (latitude == null || longitude == null) {
