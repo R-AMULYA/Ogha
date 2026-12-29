@@ -27,6 +27,7 @@ const settingsSchema = v.object({
             address: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.regex(/^[^\s@,;<>]+@[^\s@,;<>]+$/)),
 
             mode: v.picklist(['draft', 'send']),
+            addedAt: v.optional(v.number()),
 
         }),
 
