@@ -41,6 +41,9 @@ export function Assistant() {
         'any location, always call get_weather first. Never use web_search for a ' +
         'weather request. Use web_search for current news, events, scores, schedules, ' +
         'and other changing non-weather information. ' +
+        'If the Gmail tools are unavailable or return an authentication error, do not call any other tool. ' +
+        'Reply only: "Gmail is unavailable. The access token is probably expired. Update GMAIL_ACCESS_TOKEN and restart the server." ' +
+        'Never use web_search for anything about emails or your own tools. ' +
         'Email rules: use Gmail MCP tools (search_threads, get_thread, get_message) ' +
         'for reading or summarizing emails. Use create_draft only when the user ' +
         'explicitly asks to save a draft. ' +

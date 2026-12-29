@@ -1,0 +1,644 @@
+<!doctype html>
+
+<html lang="en">
+
+<head>
+
+    <meta charset="utf-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>Auto-reply settings</title>
+
+    <style>
+        :root {
+
+            --bg: #faf9f6;
+
+            --surface: #fff;
+
+            --ink: #1a1f1e;
+
+            --muted: #737a76;
+
+            --border: #e5e1d8;
+
+            --accent: #276762;
+
+            --accent-bg: rgba(39, 103, 98, 0.1);
+
+            --accent-ink: #fff;
+
+            --error: #b03a26;
+
+        }
+
+        @media (prefers-color-scheme: dark) {
+
+            :root:not([data-theme="light"]) {
+
+                --bg: #111315;
+
+                --surface: #181b1e;
+
+                --ink: #eceee9;
+
+                --muted: #848c88;
+
+                --border: #262b30;
+
+                --accent: #4fa89f;
+
+                --accent-bg: rgba(79, 168, 159, 0.12);
+
+                --accent-ink: #0c1716;
+
+                --error: #f08270;
+
+            }
+
+        }
+
+        :root[data-theme="dark"] {
+
+            --bg: #111315;
+
+            --surface: #181b1e;
+
+            --ink: #eceee9;
+
+            --muted: #848c88;
+
+            --border: #262b30;
+
+            --accent: #4fa89f;
+
+            --accent-bg: rgba(79, 168, 159, 0.12);
+
+            --accent-ink: #0c1716;
+
+            --error: #f08270;
+
+        }
+
+        body {
+
+            margin: 0;
+
+            padding: 0;
+
+            background: var(--bg);
+
+            color: var(--ink);
+
+            font-family: system-ui, -apple-system, sans-serif;
+
+        }
+
+        .topbar {
+
+            border-bottom: 1px solid var(--border);
+
+            padding: 14px 16px;
+
+        }
+
+        .topbar-inner {
+
+            max-width: 720px;
+
+            margin: 0 auto;
+
+            display: flex;
+
+            align-items: center;
+
+            justify-content: space-between;
+
+            gap: 16px;
+
+        }
+
+        .brand {
+
+            display: flex;
+
+            align-items: center;
+
+            gap: 12px;
+
+        }
+
+        .brand-icon {
+
+            width: 34px;
+
+            height: 34px;
+
+            border-radius: 10px;
+
+            background: var(--accent-bg);
+
+            border: 1px solid rgba(79, 168, 159, 0.25);
+
+            color: var(--accent);
+
+            display: flex;
+
+            align-items: center;
+
+            justify-content: center;
+
+            flex-shrink: 0;
+
+        }
+
+        .brand-title {
+
+            margin: 0;
+
+            font-size: 1.05rem;
+
+            font-weight: 600;
+
+            display: flex;
+
+            align-items: baseline;
+
+            gap: 10px;
+
+            flex-wrap: wrap;
+
+        }
+
+        .brand-sub {
+
+            font-size: 0.875rem;
+
+            font-weight: 400;
+
+            color: var(--muted);
+
+        }
+
+        .topbar-actions {
+
+            display: flex;
+
+            align-items: center;
+
+            gap: 8px;
+
+        }
+
+        .back-btn,
+
+        .theme-btn {
+
+            display: inline-flex;
+
+            align-items: center;
+
+            justify-content: center;
+
+            gap: 8px;
+
+            height: 36px;
+
+            border: 1px solid var(--border);
+
+            border-radius: 10px;
+
+            background: var(--surface);
+
+            color: var(--ink);
+
+            text-decoration: none;
+
+            font-size: 0.875rem;
+
+            font-weight: 500;
+
+            white-space: nowrap;
+
+            cursor: pointer;
+
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+
+        }
+
+        .back-btn {
+
+            padding: 0 14px;
+
+        }
+
+        .theme-btn {
+
+            width: 36px;
+
+            padding: 0;
+
+        }
+
+        .back-btn:hover,
+
+        .theme-btn:hover {
+
+            border-color: var(--accent);
+
+        }
+
+        main {
+
+            max-width: 720px;
+
+            margin: 0 auto;
+
+            padding: 24px 16px;
+
+        }
+
+        .row {
+
+            display: flex;
+
+            align-items: center;
+
+            gap: 12px;
+
+            padding: 12px;
+
+            margin-bottom: 8px;
+
+            background: var(--surface);
+
+            border: 1px solid var(--border);
+
+            border-radius: 10px;
+
+        }
+
+        .info {
+
+            flex: 1;
+
+            min-width: 0;
+
+            overflow-wrap: anywhere;
+
+        }
+
+        .muted {
+
+            color: var(--muted);
+
+            font-size: 0.85rem;
+
+        }
+
+        button,
+        select {
+
+            padding: 6px 12px;
+
+            border: 1px solid var(--border);
+
+            border-radius: 8px;
+
+            background: var(--surface);
+
+            color: var(--ink);
+
+            cursor: pointer;
+
+        }
+
+        button.primary {
+
+            border-color: var(--accent);
+
+            background: var(--accent);
+
+            color: var(--accent-ink);
+
+        }
+
+        button:disabled {
+
+            opacity: 0.5;
+
+            cursor: default;
+
+        }
+
+        #enabled {
+
+            appearance: none;
+
+            position: relative;
+
+            flex-shrink: 0;
+
+            width: 54px;
+
+            height: 30px;
+
+            margin: 0;
+
+            border-radius: 999px;
+
+            background: rgba(128, 128, 128, 0.45);
+
+            cursor: pointer;
+
+            transition: background-color 0.15s ease;
+
+        }
+
+        #enabled::after {
+
+            content: "";
+
+            position: absolute;
+
+            top: 3px;
+
+            left: 3px;
+
+            width: 24px;
+
+            height: 24px;
+
+            border-radius: 50%;
+
+            background: #fff;
+
+            transition: transform 0.15s ease;
+
+        }
+
+        #enabled:checked {
+
+            background: #2a7de1;
+
+        }
+
+        #enabled:checked::after {
+
+            transform: translateX(24px);
+
+        }
+
+        #enabled:disabled {
+
+            opacity: 0.5;
+
+            cursor: default;
+
+        }
+
+        #icon-sun,
+
+        [data-theme="dark"] #icon-moon {
+
+            display: none;
+
+        }
+
+        [data-theme="dark"] #icon-sun {
+
+            display: block;
+
+        }
+
+        h2 {
+
+            padding-bottom: 8px;
+
+            border-bottom: 1px solid var(--border);
+
+        }
+
+        .group {
+
+            margin-bottom: 8px;
+
+            background: var(--surface);
+
+            border: 1px solid var(--border);
+
+            border-radius: 10px;
+
+        }
+
+        .group summary {
+
+            display: flex;
+
+            align-items: center;
+
+            gap: 12px;
+
+            padding: 12px;
+
+            cursor: pointer;
+
+        }
+
+        .group summary::before {
+
+            content: "\25B8";
+
+            color: var(--muted);
+
+            font-size: 1.5rem;
+
+            line-height: 1;
+
+            width: 1em;
+
+        }
+
+        .group[open] summary::before {
+
+            content: "\25BE";
+
+        }
+
+        .group-list {
+
+            max-height: 260px;
+
+            overflow-y: auto;
+
+            border-top: 1px solid var(--border);
+
+        }
+
+        .item {
+
+            padding: 10px 12px;
+
+            overflow-wrap: anywhere;
+
+        }
+
+        .item+.item {
+
+            border-top: 1px solid var(--border);
+
+        }
+
+        #error {
+
+            color: var(--error);
+
+        }
+    </style>
+
+    <script>
+
+        (() => {
+
+            const saved = localStorage.getItem('theme');
+
+            const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+            document.documentElement.dataset.theme = saved || (prefersDark ? 'dark' : 'light');
+
+        })();
+
+    </script>
+
+</head>
+
+<body>
+
+    <header class="topbar">
+
+        <div class="topbar-inner">
+
+            <div class="brand">
+
+                <div class="brand-icon" aria-hidden="true">
+
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+
+                        <rect width="20" height="16" x="2" y="4" rx="2" />
+
+                        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+
+                    </svg>
+
+                </div>
+
+                <h1 class="brand-title">
+
+                    Auto-reply settings
+
+                    <span class="brand-sub">Rules & allowed senders</span>
+
+                </h1>
+
+            </div>
+
+            <div class="topbar-actions">
+
+                <a href="/" class="back-btn">
+
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+
+                        <path d="M19 12H5" />
+
+                        <path d="m12 19-7-7 7-7" />
+
+                    </svg>
+
+                    Back to chat
+
+                </a>
+
+                <button type="button" id="theme-toggle" class="theme-btn" aria-label="Toggle color theme"
+                    title="Toggle light/dark mode">
+
+                    <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+
+                        <circle cx="12" cy="12" r="4" />
+
+                        <path d="M12 2v2" />
+                        <path d="M12 20v2" />
+
+                        <path d="m4.93 4.93 1.41 1.41" />
+                        <path d="m17.66 17.66 1.41 1.41" />
+
+                        <path d="M2 12h2" />
+                        <path d="M20 12h2" />
+
+                        <path d="m6.34 17.66-1.41 1.41" />
+                        <path d="m19.07 4.93-1.41 1.41" />
+
+                    </svg>
+
+                    <svg id="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+
+                        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+
+                    </svg>
+
+                </button>
+
+            </div>
+
+        </div>
+
+    </header>
+
+    <main>
+
+        <p id="error" role="alert"></p>
+
+        <label class="row"><span class="info">Auto-reply enabled</span> <input type="checkbox" id="enabled"
+                disabled></label>
+
+        <h2>Allowed senders</h2>
+
+        <div id="senders"></div>
+
+        <h2>Activity</h2>
+
+        <div id="log"></div>
+
+        <h2>Recent emails</h2>
+
+        <p class="muted" id="until"></p>
+
+        <div id="emails"></div>
+
+        <button type="button" id="more" hidden>Load older</button>
+
+    </main>
+
+    <script>
+
+        document.getElementById('theme-toggle').addEventListener('click', () => {
+
+            const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+
+            document.documentElement.dataset.theme = next;
+
+            localStorage.setItem('theme', next);
+
+        });
+
+    </script>
+
+    <script type="module" src="./auto.js"></script>
+
+</body>
+
+</html>

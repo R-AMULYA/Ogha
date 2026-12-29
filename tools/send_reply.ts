@@ -3,6 +3,7 @@ import * as v from 'valibot';
 import { fail, ok } from './result.ts';
 
 const SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+const DRAFT_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/drafts';
 const TIMEOUT_MS = 15000;
 
 const singleLine = v.pipe(v.string(), v.trim(), v.regex(/^[^\r\n]*$/, 'Line breaks are not allowed.'));
@@ -40,7 +41,7 @@ function encodeHeader(value: string): string {
     return chunks.map((part) => `=?UTF-8?B?${Buffer.from(part).toString('base64')}?=`).join('\r\n ');
 }
 
-export async function sendReplyMessage(input: unknown): Promise<void> {
+async function postReply(input: unknown, draft: boolean, automatic: boolean): Promise<void> {
     const { to, subject, body, threadId, inReplyTo } = v.parse(reply, input);
 
     const token = process.env.GMAIL_ACCESS_TOKEN;
@@ -54,6 +55,7 @@ export async function sendReplyMessage(input: unknown): Promise<void> {
         'Content-Transfer-Encoding: base64',
     ];
 
+    if (automatic) headers.push('Auto-Submitted: auto-replied');
     if (inReplyTo?.includes('@')) {
         headers.push(`In-Reply-To: ${inReplyTo}`);
         headers.push(`References: ${inReplyTo}`);
@@ -62,19 +64,32 @@ export async function sendReplyMessage(input: unknown): Promise<void> {
     const encodedBody = Buffer.from(body).toString('base64').replace(/.{76}/g, '$&\r\n');
     const raw = Buffer.from([...headers, '', encodedBody].join('\r\n')).toString('base64url');
 
-    const res = await fetch(SEND_URL, {
+    const res = await fetch(draft ? DRAFT_URL : SEND_URL, {
         method: 'POST',
         headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ raw, threadId }),
+        body: JSON.stringify(draft ? { message: { raw, threadId } } : { raw, threadId }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
     if (!res.ok) {
-        throw new Error(`Gmail API send failed (${res.status}): ${await res.text()}`);
+        throw new Error(`Gmail API request failed (${res.status}): ${await res.text()}`);
     }
+}
+export async function sendReplyMessage(input: unknown, options: { automatic?: boolean } = {}): Promise<void> {
+
+    await postReply(input, false, options.automatic ?? false);
+
+}
+
+
+
+export async function createDraftMessage(input: unknown, options: { automatic?: boolean } = {}): Promise<void> {
+
+    await postReply(input, true, options.automatic ?? false);
+
 }
 
 export const proposeGmailReply = defineTool({

@@ -3,9 +3,14 @@ import { createFlueClient, createConversation } from "./vendor/flue-sdk.js";
 const AGENT_PATH = "/agent/assistant";
 
 const FILTERS = [
-    { id: "all", label: "All" },
     { id: "web_search", label: "web_search" },
     { id: "get_weather", label: "get_weather" },
+    { id: "gmail", label: "All Gmail" },
+    { id: "search_threads", label: "search_threads" },
+    { id: "get_thread", label: "get_thread" },
+    { id: "get_message", label: "get_message" },
+    { id: "create_draft", label: "create_draft" },
+    { id: "propose_gmail_reply", label: "propose_gmail_reply" },
     { id: "errors", label: "Errors only" },
 ];
 
@@ -21,7 +26,7 @@ const convIdEl = document.getElementById("conv-id");
 const copyIdBtn = document.getElementById("copy-id");
 const themeToggleBtn = document.getElementById("theme-toggle");
 
-let filter = "all";
+const selected = new Set();
 let showRaw = false;
 let lastSnapshot = null;
 const open = new Set();
@@ -163,10 +168,16 @@ function buildSteps(messages) {
     return steps;
 }
 
+function matches(step, id) {
+    if (step.kind !== "tool") return false;
+    if (id === "gmail") return step.name.startsWith("mcp__gmail__") || step.name === "propose_gmail_reply";
+    return step.name === id || step.name === `mcp__gmail__${id}`;
+}
+
 function visible(step) {
-    if (filter === "all") return true;
-    if (filter === "errors") return Boolean(step.failed);
-    return step.kind === "tool" && step.name === filter;
+    if (selected.has("errors") && !step.failed) return false;
+    const tools = [...selected].filter((id) => id !== "errors");
+    return tools.length === 0 || tools.some((id) => matches(step, id));
 }
 
 function setText(id, value) {
@@ -292,21 +303,60 @@ function render(snapshot) {
     }
 }
 
+const FILTER_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 5H21L14 13V19L10 21V13L3 5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>`;
+
 function buildFilters() {
-    for (const f of FILTERS) {
-        const btn = el("button", "chip", f.label);
-        btn.type = "button";
-        btn.dataset.filter = f.id;
-        btn.setAttribute("aria-pressed", String(f.id === filter));
-        btn.addEventListener("click", () => {
-            filter = f.id;
-            for (const b of filtersEl.children) {
-                b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
-            }
+    const wrap = el("div", "filter");
+    const toggle = el("button", "chip filter__toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.innerHTML = FILTER_ICON;
+    const label = el("span", "", "Filter");
+    toggle.append(label);
+
+    const menu = el("div", "filter__menu");
+    menu.hidden = true;
+
+    const setOpen = (isOpen) => {
+        menu.hidden = !isOpen;
+        toggle.setAttribute("aria-expanded", String(isOpen));
+    };
+
+    const options = [{ id: "all", label: "All" }, ...FILTERS].map((f) => {
+        const item = el("button", "filter__item");
+        item.type = "button";
+        item.setAttribute("role", "checkbox");
+        item.append(el("span", "filter__tick", "✓"), el("span", "", f.label));
+        item.addEventListener("click", () => {
+            if (f.id === "all") selected.clear();
+            else if (selected.has(f.id)) selected.delete(f.id);
+            else selected.add(f.id);
+            sync();
             if (lastSnapshot) render(lastSnapshot);
         });
-        filtersEl.append(btn);
-    }
+        menu.append(item);
+        return { id: f.id, item };
+    });
+
+    const sync = () => {
+        for (const { id, item } of options) {
+            const on = id === "all" ? selected.size === 0 : selected.has(id);
+            item.setAttribute("aria-checked", String(on));
+        }
+        label.textContent = selected.size ? `Filter (${selected.size})` : "Filter";
+    };
+
+    toggle.addEventListener("click", () => setOpen(menu.hidden));
+    document.addEventListener("click", (event) => {
+        if (!wrap.contains(event.target)) setOpen(false);
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") setOpen(false);
+    });
+
+    sync();
+    wrap.append(toggle, menu);
+    filtersEl.append(wrap);
 }
 
 themeToggleBtn.addEventListener("click", () => {
