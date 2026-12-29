@@ -5,6 +5,8 @@ import { fail, ok, type ToolFailure } from './result.ts';
 const GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const TIMEOUT_MS = 8000;
+const MAX_PLACES = 10;
+const MAX_CANDIDATES = 5;
 
 const WEATHER_CODES: Record<number, string> = {
     0: 'clear sky',
@@ -42,6 +44,25 @@ function clampDays(value: unknown): number {
     const n = Number(value ?? 0);
     if (!Number.isFinite(n)) return 0;
     return Math.max(0, Math.min(Math.trunc(n), 2));
+}
+
+function parseLocation(location: string): { city: string; hints: string[] } {
+    const [city = '', ...hints] = location
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+    return { city, hints };
+}
+
+function matchesHints(place: Json, hints: string[]): boolean {
+    const fields = [place.admin1, place.admin2, place.country, place.country_code]
+        .filter((field): field is string => typeof field === 'string')
+        .map((field) => field.toLowerCase());
+    return hints.every((hint) => fields.includes(hint.toLowerCase()));
+}
+
+function describePlace(place: Json): string {
+    return [place.name, place.admin1, place.country].filter(Boolean).join(', ');
 }
 
 async function fetchJson(
@@ -115,7 +136,10 @@ export const getWeather = defineTool({
     input: v.object({
         location: v.pipe(
             v.string(),
-            v.description("A city name, optionally with state/country, e.g. 'Bengaluru' or 'Hyderabad, India'."),
+            v.description(
+                "A city name, followed by state and/or country separated by commas, e.g. 'Panji, Goa' or " +
+                "'Hyderabad, India'. Include the state or country whenever you know it. Use full names, not abbreviations.",
+            ),
         ),
         days_ahead: v.optional(
             v.pipe(
@@ -126,7 +150,8 @@ export const getWeather = defineTool({
     }),
     async run({ data, context }) {
         const location = data.location.trim();
-        if (!location) {
+        const { city, hints } = parseLocation(location);
+        if (!city) {
             return fail({
                 error: 'bad_arguments',
                 message: 'No location was given. Ask the user which place they mean.',
@@ -137,7 +162,7 @@ export const getWeather = defineTool({
 
         const geo = await fetchJson(
             GEOCODE_URL,
-            { name: location, count: 1, language: 'en' },
+            { name: city, count: MAX_PLACES, language: 'en' },
             'looking up the location',
             context.abortSignal,
         );
@@ -154,7 +179,19 @@ export const getWeather = defineTool({
             });
         }
 
-        const place = results[0] as Json;
+        const places = results as Json[];
+        const place = places.find((candidate) => matchesHints(candidate, hints));
+        if (!place) {
+            return fail({
+                error: 'city_not_found',
+                query: location,
+                candidates: places.slice(0, MAX_CANDIDATES).map(describePlace),
+                message:
+                    `No match for '${location}' in that region. Retry with one of the candidates ` +
+                    'if it is clearly the intended place, otherwise ask the user.',
+            });
+        }
+
         const latitude = place.latitude;
         const longitude = place.longitude;
         if (latitude == null || longitude == null) {
@@ -164,7 +201,7 @@ export const getWeather = defineTool({
             });
         }
 
-        const resolvedName = [place.name, place.admin1, place.country].filter(Boolean).join(', ');
+        const resolvedName = describePlace(place);
 
         const forecast = await fetchJson(
             FORECAST_URL,
