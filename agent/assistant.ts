@@ -1,8 +1,7 @@
-// agent/assistant.ts
 'use agent';
 import { useMcpConnection, useModel, useTool } from '@flue/runtime';
 import { gmailMcp } from '../tools/gmail.ts';
-import { sendGmailReply } from '../tools/send_reply.ts';
+import { proposeGmailReply } from '../tools/send_reply.ts';
 import { webSearch } from '../tools/search.ts';
 import { getWeather } from '../tools/weather.ts';
 
@@ -19,7 +18,7 @@ export function Assistant() {
     useModel('google/gemini-3.5-flash-lite');
     useTool(getWeather);
     useTool(webSearch);
-    useTool(sendGmailReply);
+    useTool(proposeGmailReply);
     useMcpConnection({
         ...gmailMcp,
         tools: ['search_threads', 'get_thread', 'get_message', 'create_draft'],
@@ -57,11 +56,12 @@ export function Assistant() {
         'To: <recipient>\n' +
         'Date: <date and time>\n' +
         'Message: <body, shortened to two sentences>\n' +
-        'When the user asks to reply to an email, write the recipient, subject, ' +
-        'and body in your chat message without calling create_draft, and ask for ' +
-        'explicit confirmation. Only after they confirm, ' +
-        'call send_gmail_reply with the exact to, subject, body, and threadId (and ' +
-        'inReplyTo if available from the message headers). ' +
+        'When the user asks to reply to an email, call propose_gmail_reply with ' +
+        'to, subject, body and threadId (and inReplyTo if available from the ' +
+        'message headers). It sends nothing: the user reviews a card and presses ' +
+        'Send or Cancel. After calling it, ask them in one line to check the card, ' +
+        'without repeating the reply. To change a reply, call it again. Never say ' +
+        'that an email was sent. ' +
         'Use each tool for what it is built for, and answer from its result rather ' +
         'than re-checking it with another tool, unless it fails. Always check that ' +
         'a tool result is about the same place, person, or thing the user asked ' +

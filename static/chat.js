@@ -18,6 +18,8 @@ let unsubscribe = null;
 let isStreaming = false;
 let forceStick = true;
 const openTools = new Set();
+const REPLY_STATE_KEY = "reply_states";
+const replyStates = new Map(JSON.parse(sessionStorage.getItem(REPLY_STATE_KEY) || "[]"));
 
 function getOrCreateSessionId() {
   const existing = sessionStorage.getItem("session_id");
@@ -49,6 +51,8 @@ function resetSession() {
   sessionId = crypto.randomUUID();
   sessionStorage.setItem("session_id", sessionId);
   openTools.clear();
+  sessionStorage.removeItem(REPLY_STATE_KEY);
+  replyStates.clear();
   messagesEl.replaceChildren();
   emptyStateEl.hidden = false;
   setStreamingState(false);
@@ -373,6 +377,9 @@ function describeToolCall(tool, args = {}) {
   if (tool === "web_search") {
     return `Searching the web for “${args.query || ""}”`;
   }
+  if (tool === "propose_gmail_reply") {
+    return "Preparing a reply";
+  }
   return `Running ${tool}`;
 }
 
@@ -430,6 +437,10 @@ function summarizeTool(tool, parsed) {
   if (tool.name === "web_search" && data) {
     const n = Array.isArray(data.results) ? data.results.length : 0;
     return n ? `Found ${n} result(s) for "${data.query}"` : `No results for "${data.query}"`;
+  }
+
+  if (tool.name === "propose_gmail_reply" && data) {
+    return `Reply to ${data.to} is ready for review`;
   }
 
   return "Done";
@@ -526,6 +537,81 @@ function buildCitations(sources) {
   return row;
 }
 
+function setReplyState(callId, state) {
+  replyStates.set(callId, state);
+  sessionStorage.setItem(REPLY_STATE_KEY, JSON.stringify([...replyStates]));
+  if (conversation) render(conversation.getSnapshot());
+}
+
+async function sendReply(callId, reply) {
+  setReplyState(callId, { status: "sending" });
+  try {
+    const res = await fetch("/gmail/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reply),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    setReplyState(callId, { status: "sent" });
+  } catch (e) {
+    setReplyState(callId, { status: "failed", error: e.message });
+  }
+}
+
+const sendingNow = new Set();
+
+function findReplies(messages) {
+  const latest = new Map();
+  for (const m of messages) {
+    for (const tool of (m.type === "assistant" && m.tools) || []) {
+      if (tool.name !== "propose_gmail_reply" || tool.status !== "done") continue;
+      const parsed = parseToolResult(tool);
+      if (parsed.data && !parsed.isError) latest.set(parsed.data.threadId, tool.callId);
+    }
+  }
+  return new Set(latest.values());
+}
+
+function buildReplyCard(callId, data, isLatest) {
+  const { to, subject, body, threadId, inReplyTo } = data;
+  const state = replyStates.get(callId) || { status: "pending" };
+  const notes = {
+    pending: isLatest ? "Not sent yet." : "Replaced by a newer draft.",
+    sending: sendingNow.has(callId) ? "Sending…" : "Status unknown. Check your Sent folder.",
+    sent: "Sent.",
+    cancelled: "Cancelled. Nothing was sent.",
+    failed: `Couldn't confirm the send: ${state.error}. Check your Sent folder before retrying.`,
+  };
+  const actionable = state.status === "failed" || (state.status === "pending" && isLatest);
+
+  const card = document.createElement("div");
+  card.className = "reply-card";
+  card.innerHTML = `
+    <div class="reply-card__row"><strong>To:</strong> ${escapeHtml(to)}</div>
+    <div class="reply-card__row"><strong>Subject:</strong> ${escapeHtml(subject)}</div>
+    <div class="reply-card__body">${escapeHtml(body)}</div>
+    <div class="reply-card__footer">
+      <span class="reply-card__note">${escapeHtml(notes[state.status])}</span>
+      ${actionable ? `<button type="button" class="reply-card__cancel">Cancel</button><button type="button" class="reply-card__send">Send</button>` : ""}
+    </div>
+  `;
+
+  if (actionable) {
+    card.querySelector(".reply-card__send").addEventListener("click", async () => {
+      if (sendingNow.has(callId)) return;
+      sendingNow.add(callId);
+      await sendReply(callId, { to, subject, body, threadId, inReplyTo });
+      sendingNow.delete(callId);
+    });
+    card.querySelector(".reply-card__cancel").addEventListener("click", () => {
+      setReplyState(callId, { status: "cancelled" });
+    });
+  }
+
+  return card;
+}
+
 function buildError(message, onRetry) {
   const el = document.createElement("div");
   el.className = "error";
@@ -565,7 +651,7 @@ function buildTurns(messages) {
   return turns;
 }
 
-function buildAssistantTurn(turn, running, retry) {
+function buildAssistantTurn(turn, running, retry, latestReplies) {
   const tools = turn.assistants.flatMap((a) => a.tools || []);
   const text = turn.assistants.map(assistantText).filter(Boolean).join("\n\n");
   const last = turn.assistants[turn.assistants.length - 1];
@@ -579,6 +665,7 @@ function buildAssistantTurn(turn, running, retry) {
     <div class="tool-slot"></div>
     <div class="weather-slot"></div>
     <div class="msg__bubble markdown"></div>
+    <div class="reply-slot"></div>
     <div class="citations-slot"></div>
   `;
 
@@ -599,6 +686,15 @@ function buildAssistantTurn(turn, running, retry) {
         );
         if (info) weatherSlot.appendChild(buildWeatherCard(info));
       }
+    }
+  }
+
+  const replySlot = el.querySelector(".reply-slot");
+  for (const tool of tools) {
+    if (tool.name !== "propose_gmail_reply" || tool.status !== "done") continue;
+    const parsed = parseToolResult(tool);
+    if (parsed.data && !parsed.isError) {
+      replySlot.appendChild(buildReplyCard(tool.callId, parsed.data, latestReplies.has(tool.callId)));
     }
   }
 
@@ -637,6 +733,7 @@ function render(snapshot) {
   emptyStateEl.hidden = snapshot.messages.length > 0;
 
   const turns = buildTurns(snapshot.messages);
+  const latestReplies = findReplies(snapshot.messages);
   const fragment = document.createDocumentFragment();
 
   turns.forEach((turn, index) => {
@@ -654,7 +751,7 @@ function render(snapshot) {
 
     const running = isLast && busy;
     if (!turn.assistants.length && !running) return;
-    fragment.appendChild(buildAssistantTurn(turn, running, retry));
+    fragment.appendChild(buildAssistantTurn(turn, running, retry, latestReplies));
   });
 
   if (snapshot.status === "error" && snapshot.error) {

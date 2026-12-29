@@ -1089,3 +1089,50 @@ a.icon-btn {
     display: none;
   }
 }
+
+.reply-card {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.reply-card__row {
+  overflow-wrap: anywhere;
+}
+
+.reply-card__body {
+  margin: 10px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reply-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.reply-card__note {
+  margin-right: auto;
+  color: var(--ink-muted);
+}
+
+.reply-card__send,
+.reply-card__cancel {
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.reply-card__send {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
